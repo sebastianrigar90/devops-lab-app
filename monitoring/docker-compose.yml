@@ -1,0 +1,56 @@
+name: devops-lab-monitoring
+
+# Uso: GRAFANA_ADMIN_PASSWORD=... docker compose -f monitoring/docker-compose.yml up -d --build
+# SonarQube (opcional, necesita ~2 GB RAM y vm.max_map_count=262144): añadir --profile security
+
+services:
+  app:
+    build:
+      context: ..
+    image: devops-lab-app:local
+    ports:
+      - "8000:8000"
+    environment:
+      APP_VERSION: "0.1.0"
+      ENABLE_FAULT_INJECTION: "true" # solo laboratorio; en otros entornos debe ser false
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.13.5 # LTS
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.3.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Define GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  sonarqube:
+    profiles: ["security"]
+    image: sonarqube:community
+    ports:
+      - "9000:9000"
+    restart: unless-stopped

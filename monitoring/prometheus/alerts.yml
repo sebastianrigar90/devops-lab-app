@@ -1,0 +1,42 @@
+groups:
+  - name: devops-lab-app
+    rules:
+      - alert: AppDown
+        expr: up{job="devops-lab-app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "La app {{ $labels.instance }} no responde a Prometheus"
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{job="devops-lab-app", status=~"5.."}[5m]))
+            /
+          clamp_min(sum(rate(http_requests_total{job="devops-lab-app"}[5m])), 1e-9)
+            > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Más del 5% de las peticiones devuelven 5xx"
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="devops-lab-app"}[5m]))
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latencia p95 por encima de 500 ms"
+
+      # Requiere kube-state-metrics (entorno Kubernetes); sin esa métrica no se dispara.
+      - alert: DeploymentUnavailable
+        expr: kube_deployment_status_replicas_available{namespace="devops-lab", deployment="devops-lab-app"} < 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No hay réplicas disponibles de devops-lab-app"
